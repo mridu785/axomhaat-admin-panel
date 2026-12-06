@@ -4,7 +4,7 @@ Static web administration dashboard for the **Sellx** Buy & Sell Android marketp
 
 ## Architecture Highlights
 - **Frontend**: Vanilla HTML5, CSS3, ES6 Modules, Firebase Web SDK v10 (modular), Chart.js, Lucide Icons.
-- **Authorization**: Single Super Admin enforced by Firebase Auth Custom Claims (`admin: true`) and Firestore Security Rules (`request.auth.token.admin == true`). No `localStorage` or profile-field auth trust.
+- **Authorization**: Single Super Admin enforced by one fixed Firebase Auth UID (`WUaUGEE4vqdCbK4BdHWiIXpDGvo1`) checked by the frontend and Firestore Security Rules. No `localStorage` or profile-field auth trust.
 - **Instant Publishing**: Compatible with Android instant publishing (`status: "active"`, max 5 images, `sellerId == request.auth.uid`). No approval queue.
 - **Hosting**: Static GitHub Pages using hash-based routing (`#/dashboard`, `#/users`, etc.).
 
@@ -23,13 +23,13 @@ Static web administration dashboard for the **Sellx** Buy & Sell Android marketp
 3. Install dependencies locally and run the provisioning script:
    ```bash
    npm install
-   node scripts/provision-admin.js grant <ADMIN_UID>
+   node scripts/provision-admin.js No custom-claim provisioning is required; the configured UID is checked directly.
 
 4.  To verify or revoke later:
     node scripts/provision-admin.js inspect <ADMIN_UID>
     node scripts/provision-admin.js revoke <ADMIN_UID>
 5.  Sign out and sign back in on login.html so the client refreshes its ID token
-    and picks up admin: true.
+    and is checked against the fixed administrator UID.
 
 3. Deploy Firestore Security Rules & Indexes
 
@@ -77,3 +77,26 @@ Before going live, verify manually in your Firebase project:
   status.
 - [ ] adminLogs allows create and read only by admin == true, and rejects
   update/delete.
+
+
+### User visibility and listing index notes
+- The Admin Users page reads Firestore documents from `/users/{uid}`. It does not enumerate Firebase Authentication accounts.
+- The Users page intentionally does not order by `createdAt`, because Firestore excludes documents missing that field from ordered queries. Older profiles without `createdAt` can therefore still appear.
+- The `firestore.indexes.json` includes both `sellerId ASC + createdAt DESC` and `sellerId ASC + createdAt ASC` for client queries using either sort direction.
+- For best reporting accuracy, the Android app should create `/users/{uid}` when signup completes and include a Firestore Timestamp field named `createdAt`. Keep the same field names (`status`, `createdAt`, `fullName`, `email`, etc.) consistent between Android and this panel.
+
+
+### Firebase CLI configuration
+The repository includes `firebase.json` pointing to `firestore.rules` and `firestore.indexes.json`, so Firebase CLI can deploy the correct files from the repository root.
+
+
+## V2 fixes: Packages permissions and listing indexes
+
+- The single administrator UID is configured as `WUaUGEE4vqdCbK4BdHWiIXpDGvo1` in both `js/auth.js` and `firestore.rules`. Verify this is the UID of the intended Firebase Authentication account before deploying.
+- `/packages` is readable publicly because package definitions are app configuration; create/update/delete remain restricted to the fixed administrator UID.
+- Added composite indexes for listings filtered by seller plus optional status/category and sorted by `createdAt DESC`.
+- Deploy indexes from the extracted project root with:
+  `firebase deploy --only firestore:indexes --project axomhaat-prod-123`
+- Before deploying `firestore.rules`, compare it with the latest rules currently in Firebase Console. If the Console has newer rules, merge only the `isAdmin()` and `/packages/{packageId}` changes rather than overwriting newer collection rules. After reviewing, deploy rules separately with `firebase deploy --only firestore:rules --project axomhaat-prod-123`.
+- Wait for every required composite index to show **Enabled** in the `axomhaat-prod-123` project's `(default)` database.
+- If the Packages page still reports `permission-denied`, verify the deployed rules in Firebase Console are the rules from this project and that the collection path is exactly `/packages`.
